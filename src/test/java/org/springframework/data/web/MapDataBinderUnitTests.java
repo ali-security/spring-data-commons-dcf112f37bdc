@@ -118,6 +118,69 @@ class MapDataBinderUnitTests {
 				.withCauseInstanceOf(SpelEvaluationException.class);
 	}
 
+	@Test // GH-3495
+	void acceptsValuesWithinConfiguredMaxCollectionSize() {
+
+		MapDataBinder dataBinder = new MapDataBinder(Bar.class, new DefaultFormattingConversionService());
+		dataBinder.setAutoGrowCollectionLimit(300);
+		var accessor = dataBinder.getPropertyAccessor();
+
+		accessor.setPropertyValue("fooBar[299]", "Spring");
+
+		assertThat((Collection<?>) dataBinder.getTarget().get("fooBar")).hasSize(300);
+	}
+
+	@Test // GH-3495
+	void rejectsValuesBeyondConfiguredMaxCollectionSize() {
+
+		var accessor = new MapDataBinder(Bar.class, new DefaultFormattingConversionService())
+			.getPropertyAccessor();
+
+		assertThatNoException().isThrownBy(() -> accessor.setPropertyValue("fooBar[299]", "Spring"));
+
+		assertThatExceptionOfType(NotWritablePropertyException.class) //
+			.isThrownBy(() -> accessor.setPropertyValue("fooBar[2000]", "Spring")) //
+			.withCauseInstanceOf(SpelEvaluationException.class);
+	}
+
+	@Test // GH-3495
+	void doesNotGrowCollectionBeyondDefaultLimitWhenBinding() {
+
+		var values = new MutablePropertyValues();
+		values.add("bar.fooBar[1000000]", "Spring");
+
+		var result = bind(values);
+
+		assertThat(result).isEqualTo(singletonMap("bar", singletonMap("fooBar", emptyList())));
+	}
+
+	@Test // GH-3495
+	void rejectsExpressionContainingAssignment() {
+
+		var binder = new MapDataBinder(Bar.class, new DefaultFormattingConversionService());
+		var accessor = binder.getPropertyAccessor();
+
+		assertThatExceptionOfType(NotWritablePropertyException.class) //
+				.isThrownBy(() -> accessor.setPropertyValue("fooBar[(fooBar='foo') == null ? 1 : 0]", "Spring")) //
+				.withCauseInstanceOf(SpelEvaluationException.class);
+
+		assertThat(binder.getTarget()).doesNotContainEntry("fooBar", "foo");
+	}
+
+	@Test // GH-3495
+	void rejectsExpressionContainingIncrementOrDecrement() {
+
+		var accessor = new MapDataBinder(Bar.class, new DefaultFormattingConversionService()).getPropertyAccessor();
+
+		assertThatExceptionOfType(NotWritablePropertyException.class) //
+				.isThrownBy(() -> accessor.setPropertyValue("fooBar[(fooBar++) == null ? 1 : 0]", "Spring")) //
+				.withCauseInstanceOf(SpelEvaluationException.class);
+
+		assertThatExceptionOfType(NotWritablePropertyException.class) //
+				.isThrownBy(() -> accessor.setPropertyValue("fooBar[(fooBar--) == null ? 1 : 0]", "Spring")) //
+				.withCauseInstanceOf(SpelEvaluationException.class);
+	}
+
 	private static Map<String, Object> bind(PropertyValues values) {
 
 		var binder = new MapDataBinder(Root.class, new DefaultFormattingConversionService());
